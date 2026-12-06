@@ -1,0 +1,16 @@
+SpeedTest UI attribution
+========================
+
+The Glass Speed Test visual design is adapted from the Glass Speed Test screen in
+ZedSecure:
+https://github.com/CluvexStudio/ZedSecure
+
+Original design/source copyright (C) 2026 CluvexStudio.
+The relevant upstream project is distributed under the GNU Affero General Public
+License, version 3 or later (AGPL-3.0-or-later). This project retains that license
+for the adapted Glass Speed Test UI. The standalone implementation in this
+repository does not include ZedSecure VPN, tunneling, DNS, or other unrelated
+features.
+
+This repository's initial UI prototype uses simulated measurements. It is not a
+production network measurement engine yet.
