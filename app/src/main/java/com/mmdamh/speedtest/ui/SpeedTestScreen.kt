@@ -16,6 +16,14 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.NetworkPing
+import androidx.compose.material.icons.rounded.Settings
+import android.content.Context
+import androidx.compose.ui.platform.LocalContext
+import com.mmdamh.speedtest.core.SpeedTestConfig
+import com.mmdamh.speedtest.core.TestProvider
+import com.mmdamh.speedtest.core.TestProfile
+import com.mmdamh.speedtest.core.SpeedTestResult
+import com.mmdamh.speedtest.core.ProgressiveSpeedTestEngine
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -61,7 +69,20 @@ fun SpeedTestScreen() {
     var download by remember { mutableFloatStateOf(0f) }
     var upload by remember { mutableFloatStateOf(0f) }
     var live by remember { mutableFloatStateOf(0f) }
-    var saveData by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences("speedtest_preferences", Context.MODE_PRIVATE) }
+    var saveData by remember { mutableStateOf(prefs.getBoolean("data_saver", false)) }
+    var uploadEnabled by remember { mutableStateOf(prefs.getBoolean("upload_enabled", true)) }
+    var providerName by remember { mutableStateOf(prefs.getString("provider", "LIBRESPEED") ?: "LIBRESPEED") }
+    var profileName by remember { mutableStateOf(prefs.getString("profile", "BALANCED") ?: "BALANCED") }
+    var unitName by remember { mutableStateOf(prefs.getString("unit", "Mbps") ?: "Mbps") }
+    var accentName by remember { mutableStateOf(prefs.getString("accent", "Blue") ?: "Blue") }
+    var tokenBrokerUrl by remember { mutableStateOf(prefs.getString("cloudflare_broker", "") ?: "") }
+    var settingsOpen by remember { mutableStateOf(false) }
+    var stageLabel by remember { mutableStateOf("") }
+    var stageProgress by remember { mutableFloatStateOf(0f) }
+    var lastResult by remember { mutableStateOf<SpeedTestResult?>(null) }
+    var activeEngine by remember { mutableStateOf<ProgressiveSpeedTestEngine?>(null) }
     var samples by remember { mutableStateOf(listOf<Float>()) }
     var loadedDownload by remember { mutableStateOf<Float?>(null) }
     var loadedUpload by remember { mutableStateOf<Float?>(null) }
@@ -70,6 +91,14 @@ fun SpeedTestScreen() {
     var testJob by remember { mutableStateOf<Job?>(null) }
     val scope = rememberCoroutineScope()
     val running = phase == Phase.PING || phase == Phase.DOWNLOAD || phase == Phase.UPLOAD
+    val accent = when (accentName) {
+        "Purple" -> Color(0xFF9B7BFF)
+        "Green" -> Color(0xFF30D158)
+        "Cyan" -> Color(0xFF32C5FF)
+        else -> Blue
+    }
+    fun saveString(key: String, value: String) { prefs.edit().putString(key, value).apply() }
+    fun saveBoolean(key: String, value: Boolean) { prefs.edit().putBoolean(key, value).apply() }
 
     val gaugeValue = when (phase) {
         Phase.PING -> ping
@@ -81,7 +110,7 @@ fun SpeedTestScreen() {
     val gaugeColor = when (phase) {
         Phase.PING -> Orange
         Phase.UPLOAD -> Green
-        else -> Blue
+        else -> accent
     }
     val gaugeFraction = if (phase == Phase.PING) (gaugeValue / 300f).coerceIn(0f, 1f)
     else (log10(1f + gaugeValue) / log10(1001f)).coerceIn(0f, 1f)
@@ -90,6 +119,7 @@ fun SpeedTestScreen() {
 
     fun startTest() {
         if (running) {
+            activeEngine?.cancel()
             testJob?.cancel()
             testJob = null
             phase = Phase.READY
@@ -107,10 +137,20 @@ fun SpeedTestScreen() {
         loadedUpload = null
         serverName = "Finding the fastest server…"
         errorMessage = null
+        stageLabel = "Preparing progressive test…"
+        stageProgress = 0f
+        lastResult = null
         samples = emptyList()
         testJob = scope.launch {
             try {
-                val engine = SpeedTestEngine(dataSaver = saveData) { update ->
+                val config = SpeedTestConfig(
+                    provider = runCatching { TestProvider.valueOf(providerName) }.getOrDefault(TestProvider.LIBRESPEED),
+                    uploadEnabled = uploadEnabled,
+                    dataSaver = saveData,
+                    profile = runCatching { TestProfile.valueOf(profileName) }.getOrDefault(TestProfile.BALANCED),
+                    cloudflareTokenBrokerUrl = tokenBrokerUrl
+                )
+                val engine = ProgressiveSpeedTestEngine(config = config) { update ->
                     when (update.phase) {
                         "PING" -> phase = Phase.PING
                         "DOWNLOAD" -> phase = Phase.DOWNLOAD
@@ -119,27 +159,41 @@ fun SpeedTestScreen() {
                     update.pingMs?.let { ping = it }
                     update.jitterMs?.let { jitter = it }
                     update.serverName?.let { serverName = it }
+                    if (update.stageBytes > 0L && update.stageCount > 0) {
+                        val size = if (update.stageBytes >= 1_000_000) "${update.stageBytes / 1_000_000} MB" else "${update.stageBytes / 1_000} KB"
+                        stageLabel = "$size · ${update.stageIndex}/${update.stageCount}"
+                        stageProgress = (update.stageIndex.toFloat() / update.stageCount).coerceIn(0f, 1f)
+                    } else if (update.phase == "PING") {
+                        stageLabel = "Latency sample ${update.stageIndex}/${update.stageCount}"
+                    }
                     if (update.speedMbps > 0f) {
                         live = update.speedMbps
                         samples = (samples + update.speedMbps).takeLast(30)
                     }
                 }
+                activeEngine = engine
                 val result = engine.run()
+                lastResult = result
                 ping = result.pingMs
                 jitter = result.jitterMs
                 download = result.downloadMbps
-                upload = result.uploadMbps
+                upload = result.uploadMbps ?: 0f
                 loadedDownload = result.loadedDownloadMs
                 loadedUpload = result.loadedUploadMs
                 serverName = result.server.name
                 live = result.downloadMbps
                 phase = Phase.DONE
+                activeEngine = null
+                stageLabel = "Complete · ${result.bytesUsed / 1_000_000} MB transferred"
+                stageProgress = 1f
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
                 phase = Phase.READY
+                activeEngine = null
                 live = 0f
                 errorMessage = error.message ?: "The speed test could not be completed."
+                stageLabel = "Test failed"
             }
         }
     }
@@ -159,7 +213,9 @@ fun SpeedTestScreen() {
                     Text("Speed Test", color = Ink, fontSize = 27.sp, fontWeight = FontWeight.Bold, letterSpacing = (-.5).sp)
                 }
                 Box(Modifier.size(42.dp).clip(CircleShape).background(Glass).border(1.dp, Line, CircleShape), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Rounded.NetworkPing, null, tint = Blue, modifier = Modifier.size(21.dp))
+                    IconButton(onClick = { settingsOpen = true }) {
+                        Icon(Icons.Rounded.Settings, "Advanced settings", tint = accent, modifier = Modifier.size(21.dp))
+                    }
                 }
             }
             Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -204,19 +260,19 @@ fun SpeedTestScreen() {
             }
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 PhasePill("Ping", phase.ordinal >= Phase.PING.ordinal && phase != Phase.READY, phase == Phase.PING, Modifier.weight(1f))
-                PhasePill("Download", phase.ordinal >= Phase.DOWNLOAD.ordinal, phase == Phase.DOWNLOAD, Modifier.weight(1f))
-                PhasePill("Upload", phase == Phase.DONE, phase == Phase.UPLOAD, Modifier.weight(1f))
+                PhasePill("Download", phase.ordinal >= Phase.DOWNLOAD.ordinal, phase == Phase.DOWNLOAD, Modifier.weight(1f), accent)
+                if (uploadEnabled) PhasePill("Upload", phase == Phase.DONE, phase == Phase.UPLOAD, Modifier.weight(1f), Green)
             }
             if (phase == Phase.DONE) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    ResultTile("Download", download, Blue, Icons.Rounded.CloudDownload, Modifier.weight(1f))
-                    ResultTile("Upload", upload, Green, Icons.Rounded.CloudUpload, Modifier.weight(1f))
+                    ResultTile("Download", download, accent, Icons.Rounded.CloudDownload, Modifier.weight(1f), unitName)
+                    if (lastResult?.uploadMbps != null) ResultTile("Upload", upload, Green, Icons.Rounded.CloudUpload, Modifier.weight(1f), unitName)
                 }
                 Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).glassSurface(Cell)) {
                     MetricRow("Ping", "${formatDecimal(ping)} ms")
                     MetricRow("Jitter", "${formatDecimal(jitter)} ms")
                     MetricRow("Loaded download", loadedDownload?.let { "${formatDecimal(it)} ms" } ?: "—")
-                    MetricRow("Loaded upload", loadedUpload?.let { "${formatDecimal(it)} ms" } ?: "—", last = true)
+                    if (uploadEnabled) MetricRow("Loaded upload", loadedUpload?.let { "${formatDecimal(it)} ms" } ?: "—", last = true)
                 }
                 Text("CONNECTION QUALITY", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp, modifier = Modifier.fillMaxWidth().padding(start = 22.dp, top = 22.dp, bottom = 10.dp))
                 Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).glassSurface(Cell)) {
@@ -227,9 +283,12 @@ fun SpeedTestScreen() {
             }
             Text("SERVER", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp, modifier = Modifier.fillMaxWidth().padding(start = 22.dp, top = 22.dp, bottom = 10.dp))
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).glassSurface(Cell)) {
-                MetricRow("Test server", serverName)
-                MetricRow("Selection", "Lowest measured latency")
-                MetricRow("Protocol", "HTTPS · LibreSpeed", last = true)
+                MetricRow("Test server", lastResult?.colo ?: serverName)
+                MetricRow("Provider", lastResult?.provider?.name ?: providerName)
+                lastResult?.clientIp?.let { MetricRow("Public IP", it) }
+                lastResult?.network?.let { MetricRow("Network", it) }
+                MetricRow("Data used", lastResult?.let { "${it.bytesUsed / 1_000_000} MB" } ?: "—")
+                MetricRow("Duration", lastResult?.let { "${it.elapsedMs / 1000.0}s" } ?: "—", last = true)
             }
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 16.dp)
@@ -237,10 +296,10 @@ fun SpeedTestScreen() {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(Modifier.weight(1f)) {
-                    Text("Save data", color = Ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                    Text(if (saveData) "Limit total test data to about 50 MB" else "Limit total test data to about 200 MB", color = Muted, fontSize = 11.sp)
+                    Text("Test profile", color = Ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    Text("${profileName.lowercase().replaceFirstChar { it.uppercase() }} · ${if (saveData) "Data saver" else "Standard"} · ${if (uploadEnabled) "Upload on" else "Download only"}", color = Muted, fontSize = 11.sp)
                 }
-                Switch(checked = saveData, onCheckedChange = { saveData = it }, enabled = !running)
+                TextButton(onClick = { settingsOpen = true }) { Text("CUSTOMIZE", color = accent, fontWeight = FontWeight.Bold) }
             }
             errorMessage?.let { message ->
                 Text(message, color = Color(0xFFFF7B72), fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp))
@@ -250,14 +309,64 @@ fun SpeedTestScreen() {
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(56.dp)
                     .shadow(if (running) 0.dp else 14.dp, Capsule, ambientColor = Blue.copy(alpha = .35f), spotColor = Blue.copy(alpha = .35f)),
                 shape = Capsule,
-                colors = ButtonDefaults.buttonColors(containerColor = if (running) Glass else Blue, contentColor = Color.White),
+                colors = ButtonDefaults.buttonColors(containerColor = if (running) Glass else accent, contentColor = Color.White),
                 elevation = ButtonDefaults.buttonElevation(0.dp)
             ) {
                 Text(if (running) "STOP TEST" else if (phase == Phase.DONE) "TEST AGAIN" else "START TEST", fontSize = 15.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
             }
-            Text("Real network test · LibreSpeed community servers${if (saveData) " · Data saver enabled" else ""}", color = Muted, fontSize = 10.sp, modifier = Modifier.padding(top = 10.dp))
+            if (stageLabel.isNotBlank()) {
+                Text(stageLabel, color = Muted, fontSize = 10.sp, modifier = Modifier.padding(top = 8.dp))
+                if (running) LinearProgressIndicator(progress = { stageProgress }, modifier = Modifier.fillMaxWidth().padding(horizontal = 28.dp, vertical = 5.dp), color = accent, trackColor = Color(0x334A5362))
+            }
+            Text("$providerName · Progressive test · ${if (uploadEnabled) "Download + Upload" else "Download only"}", color = Muted, fontSize = 10.sp, modifier = Modifier.padding(top = 5.dp))
         }
     }
+    if (settingsOpen) {
+        AlertDialog(
+            onDismissRequest = { settingsOpen = false },
+            title = { Text("Advanced test settings", color = Ink, fontWeight = FontWeight.Bold) },
+            text = {
+                Column(Modifier.heightIn(max = 560.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("TEST ENGINE", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
+                    SettingChoice("LibreSpeed community", providerName == "LIBRESPEED") { providerName = "LIBRESPEED"; saveString("provider", providerName) }
+                    SettingChoice("Cloudflare Network Quality", providerName == "CLOUDFLARE") { providerName = "CLOUDFLARE"; saveString("provider", providerName) }
+                    if (providerName == "CLOUDFLARE") {
+                        OutlinedTextField(
+                            value = tokenBrokerUrl,
+                            onValueChange = { tokenBrokerUrl = it; saveString("cloudflare_broker", it) },
+                            label = { Text("HTTPS token broker URL") },
+                            placeholder = { Text("https://your-worker.example/token") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Text("Cloudflare now requires short-lived authorization tokens. Keep your Cloudflare API secret on your Worker, never inside this APK.", color = Muted, fontSize = 11.sp)
+                    }
+                    HorizontalDivider(color = Line)
+                    Text("TEST PROFILE", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
+                    SettingChoice("Lite · lower data use", profileName == "LITE") { profileName = "LITE"; saveString("profile", profileName) }
+                    SettingChoice("Balanced · recommended", profileName == "BALANCED") { profileName = "BALANCED"; saveString("profile", profileName) }
+                    SettingChoice("Maximum · longer / heavier", profileName == "MAXIMUM") { profileName = "MAXIMUM"; saveString("profile", profileName) }
+                    HorizontalDivider(color = Line)
+                    SettingSwitch("Run upload test", "Turn off to run download and latency only", uploadEnabled) { uploadEnabled = it; saveBoolean("upload_enabled", it) }
+                    SettingSwitch("Data saver", "Reduce total transferred bytes", saveData) { saveData = it; saveBoolean("data_saver", it) }
+                    HorizontalDivider(color = Line)
+                    Text("SPEED UNIT", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
+                    SettingChoice("Mbps", unitName == "Mbps") { unitName = "Mbps"; saveString("unit", unitName) }
+                    SettingChoice("MB/s", unitName == "MB/s") { unitName = "MB/s"; saveString("unit", unitName) }
+                    HorizontalDivider(color = Line)
+                    Text("ACCENT COLOR", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
+                    listOf("Blue", "Purple", "Green", "Cyan").forEach { color ->
+                        SettingChoice(color, accentName == color) { accentName = color; saveString("accent", color) }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { settingsOpen = false }) { Text("DONE") } },
+            containerColor = Color(0xFF171B24),
+            titleContentColor = Ink,
+            textContentColor = Ink
+        )
+    }
+
 }
 
 @Composable
@@ -269,9 +378,9 @@ private fun StatusChip(symbol: String, label: String, tint: Color, modifier: Mod
 }
 
 @Composable
-private fun PhasePill(label: String, done: Boolean, active: Boolean, modifier: Modifier) {
-    val bg = if (active) Blue else GlassSoft
-    Row(modifier.height(36.dp).clip(Capsule).background(bg).border(1.dp, if (active) Blue else Line, Capsule), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+private fun PhasePill(label: String, done: Boolean, active: Boolean, modifier: Modifier, activeColor: Color = Blue) {
+    val bg = if (active) activeColor else GlassSoft
+    Row(modifier.height(36.dp).clip(Capsule).background(bg).border(1.dp, if (active) activeColor else Line, Capsule), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
         if (done && !active) Icon(Icons.Rounded.Check, null, tint = Green, modifier = Modifier.size(13.dp))
         Spacer(Modifier.width(if (done && !active) 5.dp else 0.dp))
         Text(label, color = if (active) Color.White else if (done) Ink else Muted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
@@ -279,15 +388,16 @@ private fun PhasePill(label: String, done: Boolean, active: Boolean, modifier: M
 }
 
 @Composable
-private fun ResultTile(title: String, value: Float, tint: Color, icon: androidx.compose.ui.graphics.vector.ImageVector, modifier: Modifier) {
+private fun ResultTile(title: String, value: Float, tint: Color, icon: androidx.compose.ui.graphics.vector.ImageVector, modifier: Modifier, unit: String) {
     Column(modifier.glassSurface(Cell).padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Box(Modifier.size(27.dp).clip(CircleShape).background(tint), contentAlignment = Alignment.Center) { Icon(icon, null, tint = Color.White, modifier = Modifier.size(14.dp)) }
             Text(title, color = Muted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
         }
         Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-            Text(formatSpeed(value), color = Ink, fontSize = 29.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-.7).sp, maxLines = 1)
-            Text("Mbps", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(bottom = 5.dp))
+            val shown = if (unit == "MB/s") value / 8f else value
+            Text(formatSpeed(shown), color = Ink, fontSize = 29.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-.7).sp, maxLines = 1)
+            Text(unit, color = Muted, fontSize = 11.sp, modifier = Modifier.padding(bottom = 5.dp))
         }
     }
 }
@@ -341,4 +451,28 @@ private fun latencyBars(value: Float): Int = when {
     value <= 80f -> 3
     value <= 150f -> 2
     else -> 1
+}
+
+ 
+@Composable
+private fun SettingChoice(label: String, selected: Boolean, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(if (selected) Color(0x222F9BFF) else Color.Transparent)
+            .padding(horizontal = 8.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        RadioButton(selected = selected, onClick = onClick)
+        Text(label, color = Ink, fontSize = 13.sp, modifier = Modifier.padding(start = 6.dp).weight(1f))
+    }
+}
+
+@Composable
+private fun SettingSwitch(title: String, subtitle: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(title, color = Ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            Text(subtitle, color = Muted, fontSize = 10.sp)
+        }
+        Switch(checked = checked, onCheckedChange = onChange)
+    }
 }
