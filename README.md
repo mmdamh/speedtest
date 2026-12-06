@@ -4,10 +4,10 @@ A standalone Android internet speed test with a Glass-style Compose interface ad
 
 ## Features
 
-- Real HTTP download and upload measurements using LibreSpeed-compatible public test servers.
+- Progressive HTTP download and optional upload measurements using LibreSpeed-compatible public servers or Cloudflare Network Quality.
 - Automatic server discovery from the LibreSpeed community server list and selection by lowest measured latency.
 - Ten idle latency probes, median ping, and mean absolute successive latency variation (jitter).
-- Concurrent download/upload streams with a six-second measurement window and transfer-size caps.
+- Small-to-large transfer stages with live per-stage progress, configurable test profiles, and a bounded byte budget.
 - Loaded-latency sampling during download and upload.
 - Data saver mode caps the combined download and upload transfer payload at approximately 50 MB; standard mode caps it at approximately 200 MB.
 - Live gauge and sample bars, results, server metadata, and explicit network errors when a test cannot complete.
@@ -15,10 +15,12 @@ A standalone Android internet speed test with a Glass-style Compose interface ad
 
 ## Measurement protocol
 
-The app uses the public server list published by LibreSpeed:
+The LibreSpeed engine uses the public server list published by LibreSpeed:
 `https://raw.githubusercontent.com/librespeed/speedtest/master/server-list.json`
 
-For each server, the app sends an HTTPS request to its configured empty/ping endpoint, then selects the lowest-latency reachable server. Download requests use the configured garbage endpoint with `ckSize=4` (4 MiB). Upload requests POST 4 MiB of pseudo-random payload to the configured empty/upload endpoint. The app does not send results to a telemetry service.
+For LibreSpeed, the app probes compatible HTTPS servers and selects the lowest-latency reachable server. It runs transfer stages from small payloads to larger ones. Upload is optional. The app does not send results to a telemetry service.
+
+Cloudflare mode uses `speed.cloudflare.com` (`/__down`, `/__up`, and `/meta`) with Anycast routing. Current Cloudflare Network Quality endpoints require short-lived authorization tokens. Configure the separate Worker token broker in `cloudflare-token-broker/`; the Cloudflare API token must remain server-side and must never be embedded in the APK. The app supports a broker URL and a separate broker access key.
 
 Test results depend on the selected volunteer server, routing, VPN/proxy state, server capacity, and network conditions. The app measures HTTP round-trip latency, not ICMP ping. Jitter is the mean absolute difference between adjacent latency samples.
 
