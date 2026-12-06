@@ -288,8 +288,8 @@ fun SpeedTestScreen() {
                 Text("CONNECTION QUALITY", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp, modifier = Modifier.fillMaxWidth().padding(start = 22.dp, top = 22.dp, bottom = 10.dp))
                 Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).glassSurface(Cell)) {
                     QualityRow("Streaming", qualityBars(download, 5f, 25f, 50f, 100f), Green)
-                    QualityRow("Gaming", latencyBars(ping), Green)
-                    QualityRow("Video calls", minOf(qualityBars(upload, 1f, 3f, 8f, 20f), latencyBars(ping)), Green, true)
+                    QualityRow("Gaming", latencyBars(ping), Green, !uploadEnabled)
+                    if (uploadEnabled) QualityRow("Video calls", minOf(qualityBars(upload, 1f, 3f, 8f, 20f), latencyBars(ping)), Green, true)
                 }
             }
             Text("SERVER", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp, modifier = Modifier.fillMaxWidth().padding(start = 22.dp, top = 22.dp, bottom = 10.dp))

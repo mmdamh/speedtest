@@ -337,8 +337,8 @@ class ProgressiveSpeedTestEngine(
             if (config.provider == TestProvider.CLOUDFLARE) {
                 val serverMs = Regex("cfReqDur;dur=([0-9.]+)").find(c.getHeaderField("Server-Timing").orEmpty())
                     ?.groupValues?.getOrNull(1)?.toDoubleOrNull() ?: 0.0
-                max(.1, (rtt - serverMs).toFloat())
-            } else max(.1, rtt.toFloat())
+                max(.1f, (rtt - serverMs).toFloat())
+            } else max(.1f, rtt.toFloat())
         } finally { c.disconnect() }
     }
 
