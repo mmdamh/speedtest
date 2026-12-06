@@ -32,8 +32,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.mmdamh.speedtest.core.SpeedTestEngine
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Locale
 import kotlin.math.log10
@@ -55,14 +56,17 @@ private enum class Phase { READY, PING, DOWNLOAD, UPLOAD, DONE }
 @Composable
 fun SpeedTestScreen() {
     var phase by remember { mutableStateOf(Phase.READY) }
-    var ping by remember { mutableFloatStateOf(18.4f) }
-    var jitter by remember { mutableFloatStateOf(2.1f) }
+    var ping by remember { mutableFloatStateOf(0f) }
+    var jitter by remember { mutableFloatStateOf(0f) }
     var download by remember { mutableFloatStateOf(0f) }
     var upload by remember { mutableFloatStateOf(0f) }
     var live by remember { mutableFloatStateOf(0f) }
     var saveData by remember { mutableStateOf(false) }
     var samples by remember { mutableStateOf(listOf<Float>()) }
-    var elapsed by remember { mutableIntStateOf(0) }
+    var loadedDownload by remember { mutableStateOf<Float?>(null) }
+    var loadedUpload by remember { mutableStateOf<Float?>(null) }
+    var serverName by remember { mutableStateOf("Automatic server selection") }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
     var testJob by remember { mutableStateOf<Job?>(null) }
     val scope = rememberCoroutineScope()
     val running = phase == Phase.PING || phase == Phase.DOWNLOAD || phase == Phase.UPLOAD
@@ -95,36 +99,48 @@ fun SpeedTestScreen() {
         }
         phase = Phase.PING
         live = 0f
+        ping = 0f
+        jitter = 0f
         download = 0f
         upload = 0f
+        loadedDownload = null
+        loadedUpload = null
+        serverName = "Finding the fastest server…"
+        errorMessage = null
         samples = emptyList()
-        elapsed = 0
         testJob = scope.launch {
-            repeat(12) { i ->
-                delay(110)
-                ping = 17.8f + (i % 4) * 0.7f
-                jitter = 1.6f + (i % 3) * 0.4f
-                elapsed++
+            try {
+                val engine = SpeedTestEngine(dataSaver = saveData) { update ->
+                    when (update.phase) {
+                        "PING" -> phase = Phase.PING
+                        "DOWNLOAD" -> phase = Phase.DOWNLOAD
+                        "UPLOAD" -> phase = Phase.UPLOAD
+                    }
+                    update.pingMs?.let { ping = it }
+                    update.jitterMs?.let { jitter = it }
+                    update.serverName?.let { serverName = it }
+                    if (update.speedMbps > 0f) {
+                        live = update.speedMbps
+                        samples = (samples + update.speedMbps).takeLast(30)
+                    }
+                }
+                val result = engine.run()
+                ping = result.pingMs
+                jitter = result.jitterMs
+                download = result.downloadMbps
+                upload = result.uploadMbps
+                loadedDownload = result.loadedDownloadMs
+                loadedUpload = result.loadedUploadMs
+                serverName = result.server.name
+                live = result.downloadMbps
+                phase = Phase.DONE
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                phase = Phase.READY
+                live = 0f
+                errorMessage = error.message ?: "The speed test could not be completed."
             }
-            phase = Phase.DOWNLOAD
-            repeat(38) { i ->
-                delay(130)
-                live = 92f + (i * 13 % 31) + (i % 4) * 2.1f
-                samples = (samples + live).takeLast(30)
-                elapsed++
-            }
-            download = live
-            phase = Phase.UPLOAD
-            samples = emptyList()
-            repeat(30) { i ->
-                delay(130)
-                live = 31f + (i * 7 % 19) + (i % 3) * 1.4f
-                samples = (samples + live).takeLast(30)
-                elapsed++
-            }
-            upload = live
-            phase = Phase.DONE
-            live = download
         }
     }
 
@@ -171,7 +187,7 @@ fun SpeedTestScreen() {
                         Text(when (phase) { Phase.PING -> "PING"; Phase.UPLOAD -> "UPLOAD"; else -> "DOWNLOAD" }, color = gaugeColor, fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.3.sp)
                         Text(if (phase == Phase.PING) animatedValue.roundToInt().toString() else formatSpeed(animatedValue), color = Ink, fontSize = 53.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-2).sp, lineHeight = 59.sp)
                         Text(if (phase == Phase.PING) "ms" else "Mbps", color = Muted, fontSize = 15.sp, fontWeight = FontWeight.Medium)
-                        if (running) Text("${elapsed}s · live measurement", color = Muted, fontSize = 10.sp, modifier = Modifier.padding(top = 5.dp))
+                        if (running) Text("LIVE NETWORK MEASUREMENT", color = Muted, fontSize = 9.sp, modifier = Modifier.padding(top = 5.dp))
                     }
                 }
                 if (samples.isNotEmpty()) {
@@ -199,21 +215,21 @@ fun SpeedTestScreen() {
                 Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).glassSurface(Cell)) {
                     MetricRow("Ping", "${formatDecimal(ping)} ms")
                     MetricRow("Jitter", "${formatDecimal(jitter)} ms")
-                    MetricRow("Loaded download", "${formatDecimal(ping + 8.2f)} ms")
-                    MetricRow("Loaded upload", "${formatDecimal(ping + 13.6f)} ms", last = true)
+                    MetricRow("Loaded download", loadedDownload?.let { "${formatDecimal(it)} ms" } ?: "—")
+                    MetricRow("Loaded upload", loadedUpload?.let { "${formatDecimal(it)} ms" } ?: "—", last = true)
                 }
                 Text("CONNECTION QUALITY", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp, modifier = Modifier.fillMaxWidth().padding(start = 22.dp, top = 22.dp, bottom = 10.dp))
                 Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).glassSurface(Cell)) {
-                    QualityRow("Streaming", 5, Green)
-                    QualityRow("Gaming", 4, Green)
-                    QualityRow("Video calls", 4, Green, true)
+                    QualityRow("Streaming", qualityBars(download, 5f, 25f, 50f, 100f), Green)
+                    QualityRow("Gaming", latencyBars(ping), Green)
+                    QualityRow("Video calls", minOf(qualityBars(upload, 1f, 3f, 8f, 20f), latencyBars(ping)), Green, true)
                 }
             }
             Text("SERVER", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp, modifier = Modifier.fillMaxWidth().padding(start = 22.dp, top = 22.dp, bottom = 10.dp))
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).glassSurface(Cell)) {
-                MetricRow("Test server", "Sample · Los Angeles")
-                MetricRow("Network", "Example network")
-                MetricRow("Connection", "Demo route", last = true)
+                MetricRow("Test server", serverName)
+                MetricRow("Selection", "Lowest measured latency")
+                MetricRow("Protocol", "HTTPS · LibreSpeed", last = true)
             }
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 16.dp)
@@ -222,9 +238,12 @@ fun SpeedTestScreen() {
             ) {
                 Column(Modifier.weight(1f)) {
                     Text("Save data", color = Ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                    Text("Limit test data usage to 50 MB", color = Muted, fontSize = 11.sp)
+                    Text(if (saveData) "Limit total test data to about 50 MB" else "Limit total test data to about 200 MB", color = Muted, fontSize = 11.sp)
                 }
                 Switch(checked = saveData, onCheckedChange = { saveData = it }, enabled = !running)
+            }
+            errorMessage?.let { message ->
+                Text(message, color = Color(0xFFFF7B72), fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp))
             }
             Button(
                 onClick = { startTest() },
@@ -236,7 +255,7 @@ fun SpeedTestScreen() {
             ) {
                 Text(if (running) "STOP TEST" else if (phase == Phase.DONE) "TEST AGAIN" else "START TEST", fontSize = 15.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
             }
-            Text("UI preview · simulated measurements${if (saveData) " · Data saver selected" else ""}", color = Muted, fontSize = 10.sp, modifier = Modifier.padding(top = 10.dp))
+            Text("Real network test · LibreSpeed community servers${if (saveData) " · Data saver enabled" else ""}", color = Muted, fontSize = 10.sp, modifier = Modifier.padding(top = 10.dp))
         }
     }
 }
@@ -304,3 +323,22 @@ private fun formatSpeed(value: Float): String = when {
     else -> String.format(Locale.US, "%.2f", value)
 }
 private fun formatDecimal(value: Float): String = String.format(Locale.US, "%.1f", value)
+
+
+private fun qualityBars(value: Float, a: Float, b: Float, c: Float, d: Float): Int = when {
+    value <= 0f -> 0
+    value < a -> 1
+    value < b -> 2
+    value < c -> 3
+    value < d -> 4
+    else -> 5
+}
+
+private fun latencyBars(value: Float): Int = when {
+    value <= 0f -> 0
+    value <= 20f -> 5
+    value <= 40f -> 4
+    value <= 80f -> 3
+    value <= 150f -> 2
+    else -> 1
+}
