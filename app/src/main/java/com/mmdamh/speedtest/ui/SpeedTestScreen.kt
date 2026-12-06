@@ -39,16 +39,16 @@ import java.util.Locale
 import kotlin.math.log10
 import kotlin.math.roundToInt
 
-private val Ink = Color(0xFFF7F9FF)
-private val Muted = Color(0xFF9BA8BC)
-private val Blue = Color(0xFF4B9DFF)
-private val Green = Color(0xFF35D59A)
-private val Orange = Color(0xFFFFA64D)
-private val Glass = Color(0xA51B2638)
-private val GlassSoft = Color(0x661D2A3E)
-private val Line = Color(0x35FFFFFF)
+private val Ink = Color.White
+private val Muted = Color(0x9EEBEBF5)
+private val Blue = Color(0xFF0091FF)
+private val Green = Color(0xFF30D158)
+private val Orange = Color(0xFFFF9230)
+private val Glass = Color(0x612C2C30)
+private val GlassSoft = Color(0x612C2C30)
+private val Line = Color(0x1FFFFFFF)
 private val Capsule = RoundedCornerShape(50)
-private val Cell = RoundedCornerShape(24.dp)
+private val Cell = RoundedCornerShape(26.dp)
 
 private enum class Phase { READY, PING, DOWNLOAD, UPLOAD, DONE }
 
@@ -130,12 +130,7 @@ fun SpeedTestScreen() {
 
     Box(Modifier.fillMaxSize().background(Color(0xFF080D17))) {
         Canvas(Modifier.fillMaxSize()) {
-            drawRect(Brush.verticalGradient(listOf(Color(0xFF15263B), Color(0xFF0B1422), Color(0xFF080D17))))
-            fun glow(center: Offset, radius: Float, color: Color) {
-                drawCircle(Brush.radialGradient(listOf(color, color.copy(alpha = 0f)), center, radius), radius, center)
-            }
-            glow(Offset(size.width * .88f, size.height * .10f), size.width * .78f, Color(0x493B8FFF))
-            glow(Offset(size.width * .05f, size.height * .64f), size.width * .72f, Color(0x2220D5C1))
+            drawRect(Brush.verticalGradient(listOf(Color(0xFF17191E), Color(0xFF0B0C0F), Color.Black)))
         }
         Column(
             Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()
@@ -162,10 +157,10 @@ fun SpeedTestScreen() {
             ) {
                 Box(Modifier.size(232.dp), contentAlignment = Alignment.Center) {
                     Canvas(Modifier.fillMaxSize()) {
-                        val stroke = 15.dp.toPx()
+                        val stroke = 16.dp.toPx()
                         val inset = stroke / 2 + 2.dp.toPx()
                         val arcSize = Size(size.width - inset * 2, size.height - inset * 2)
-                        drawArc(Color(0xFF29384B), 135f, 270f, false, Offset(inset, inset), arcSize, style = Stroke(stroke, cap = StrokeCap.Round))
+                        drawArc(Color(0x5C787880), 135f, 270f, false, Offset(inset, inset), arcSize, style = Stroke(stroke, cap = StrokeCap.Round))
                         if (animatedFraction > .002f) drawArc(
                             Brush.sweepGradient(listOf(gaugeColor.copy(alpha = .42f), gaugeColor, gaugeColor)),
                             135f, 270f * animatedFraction, false, Offset(inset, inset), arcSize,
@@ -248,7 +243,7 @@ fun SpeedTestScreen() {
 
 @Composable
 private fun StatusChip(symbol: String, label: String, tint: Color, modifier: Modifier) {
-    Row(modifier.height(34.dp).glassSurface(Capsule).padding(horizontal = 11.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+    Row(modifier.height(32.dp).glassSurface(Capsule).padding(horizontal = 11.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
         Text(symbol, color = tint, fontSize = 12.sp, fontWeight = FontWeight.Bold)
         Text(label, color = Ink, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
@@ -300,8 +295,8 @@ private fun QualityRow(label: String, score: Int, tint: Color, last: Boolean = f
 }
 
 private fun Modifier.glassSurface(shape: androidx.compose.ui.graphics.Shape): Modifier =
-    this.clip(shape).background(Brush.linearGradient(listOf(Color(0xB525354A), Color(0x77202D40), Color(0x66212E42))))
-        .border(1.dp, Brush.linearGradient(listOf(Color(0x66FFFFFF), Color(0x18FFFFFF), Color(0x32FFFFFF))), shape)
+    this.clip(shape).background(Glass)
+        .border(1.dp, Brush.linearGradient(0f to Color(0x94FFFFFF), 0.28f to Color(0x12FFFFFF), 0.48f to Color.Transparent, 0.64f to Color.Transparent, 1f to Color(0x42FFFFFF)), shape)
 
 private fun formatSpeed(value: Float): String = when {
     value >= 100 -> value.roundToInt().toString()
