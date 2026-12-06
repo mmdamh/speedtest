@@ -148,7 +148,7 @@ fun SpeedTestScreen() {
             }
             Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 StatusChip("●", if (running) "Testing" else "Ready", if (running) Green else Muted, Modifier.weight(1f))
-                StatusChip("⌁", "Demo server", Muted, Modifier.weight(1f))
+                StatusChip("⌁", if (serverName.length > 24) serverName.take(21) + "…" else serverName, Muted, Modifier.weight(1f))
             }
             Column(
                 Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)
