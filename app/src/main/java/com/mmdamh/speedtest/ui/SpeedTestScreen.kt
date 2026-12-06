@@ -78,6 +78,7 @@ fun SpeedTestScreen() {
     var unitName by remember { mutableStateOf(prefs.getString("unit", "Mbps") ?: "Mbps") }
     var accentName by remember { mutableStateOf(prefs.getString("accent", "Blue") ?: "Blue") }
     var tokenBrokerUrl by remember { mutableStateOf(prefs.getString("cloudflare_broker", "") ?: "") }
+    var brokerAccessKey by remember { mutableStateOf(prefs.getString("cloudflare_broker_key", "") ?: "") }
     var settingsOpen by remember { mutableStateOf(false) }
     var stageLabel by remember { mutableStateOf("") }
     var stageProgress by remember { mutableFloatStateOf(0f) }
@@ -148,7 +149,8 @@ fun SpeedTestScreen() {
                     uploadEnabled = uploadEnabled,
                     dataSaver = saveData,
                     profile = runCatching { TestProfile.valueOf(profileName) }.getOrDefault(TestProfile.BALANCED),
-                    cloudflareTokenBrokerUrl = tokenBrokerUrl
+                    cloudflareTokenBrokerUrl = tokenBrokerUrl,
+                    cloudflareBrokerAccessKey = brokerAccessKey
                 )
                 val engine = ProgressiveSpeedTestEngine(config = config) { update ->
                     when (update.phase) {
@@ -339,7 +341,14 @@ fun SpeedTestScreen() {
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth()
                         )
-                        Text("Cloudflare now requires short-lived authorization tokens. Keep your Cloudflare API secret on your Worker, never inside this APK.", color = Muted, fontSize = 11.sp)
+                        OutlinedTextField(
+                            value = brokerAccessKey,
+                            onValueChange = { brokerAccessKey = it; saveString("cloudflare_broker_key", it) },
+                            label = { Text("Worker access key") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Text("Cloudflare now requires short-lived tokens. Store the Cloudflare API token only as a Worker secret; this app sends the separate access key to your broker.", color = Muted, fontSize = 11.sp)
                     }
                     HorizontalDivider(color = Line)
                     Text("TEST PROFILE", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)

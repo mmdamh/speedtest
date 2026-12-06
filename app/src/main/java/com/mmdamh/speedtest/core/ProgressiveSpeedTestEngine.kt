@@ -29,7 +29,8 @@ data class SpeedTestConfig(
     val uploadEnabled: Boolean = true,
     val dataSaver: Boolean = false,
     val profile: TestProfile = TestProfile.BALANCED,
-    val cloudflareTokenBrokerUrl: String = ""
+    val cloudflareTokenBrokerUrl: String = "",
+    val cloudflareBrokerAccessKey: String = ""
 )
 
 data class SpeedTestProgress(
@@ -176,7 +177,18 @@ class ProgressiveSpeedTestEngine(
     private suspend fun getToken(): String = withContext(Dispatchers.IO) {
         val endpoint = config.cloudflareTokenBrokerUrl.trim()
         if (!endpoint.startsWith("https://")) throw IOException("Cloudflare requires an HTTPS token-broker URL in Advanced settings.")
-        val c = open(endpoint, 6_000, 8_000)
+        val budget = when {
+            config.dataSaver -> 20_000_000L
+            config.profile == TestProfile.LITE -> 35_000_000L
+            config.profile == TestProfile.MAXIMUM -> 300_000_000L
+            else -> 140_000_000L
+        }
+        val separator = if (endpoint.contains("?")) "&" else "?"
+        val brokerUrl = endpoint + separator + "bytes=" + budget
+        val c = open(brokerUrl, 6_000, 8_000)
+        if (config.cloudflareBrokerAccessKey.isNotBlank()) {
+            c.setRequestProperty("X-App-Key", config.cloudflareBrokerAccessKey)
+        }
         try {
             if (c.responseCode !in 200..299) throw IOException("Cloudflare token broker returned HTTP ${c.responseCode}.")
             JSONObject(c.inputStream.bufferedReader().use { it.readText() }).optString("token")
