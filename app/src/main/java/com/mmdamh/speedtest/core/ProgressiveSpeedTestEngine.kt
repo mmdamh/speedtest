@@ -17,6 +17,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.security.SecureRandom
 import java.util.Collections
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.max
@@ -74,6 +75,8 @@ class ProgressiveSpeedTestEngine(
 ) {
     @Volatile private var stopped = false
     private val random = SecureRandom()
+    private val cloudflareHostIndex = AtomicInteger(0)
+    private val cloudflareHosts = listOf("https://t0.speed.cloudflare.com", "https://t1.speed.cloudflare.com", "https://t2.speed.cloudflare.com", "https://t3.speed.cloudflare.com")
     private var token: String? = null
     private var bytesUsed = 0L
     private val totalBudget = when {
@@ -257,7 +260,8 @@ class ProgressiveSpeedTestEngine(
         withContext(Dispatchers.IO) {
             ensureRunning()
             val url = if (config.provider == TestProvider.CLOUDFLARE) {
-                "${server.base}/${if (upload) "__up" else "__down"}?bytes=$bytes&nocache=${System.nanoTime()}"
+                val host = cloudflareHosts[Math.floorMod(cloudflareHostIndex.getAndIncrement(), cloudflareHosts.size)]
+                "$host/${if (upload) "__up" else "__down"}?bytes=$bytes&nocache=${System.nanoTime()}"
             } else {
                 val path = if (upload) server.ul else server.dl
                 val query = if (upload) "r=${System.nanoTime()}" else "ckSize=${ceil(bytes / 1_048_576.0).toInt()}&r=${System.nanoTime()}"
@@ -314,7 +318,7 @@ class ProgressiveSpeedTestEngine(
                 val elapsed = ((System.nanoTime() - start) / 1_000_000_000.0).coerceAtLeast(.001)
                 val effectiveBytes = if (!upload && config.provider == TestProvider.LIBRESPEED) max(transferred, bytes.toLong()) else bytes.toLong()
                 val speed = (effectiveBytes * 8.0 / elapsed / 1_000_000.0).toFloat()
-                speed to (if (upload) bytes.toLong() + transferred else transferred)
+                speed to (if (upload) bytes.toLong() else transferred)
             } finally { c.disconnect() }
         }
 
