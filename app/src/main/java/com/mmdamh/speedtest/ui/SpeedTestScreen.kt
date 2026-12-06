@@ -188,7 +188,7 @@ fun SpeedTestScreen() {
                 upload = result.uploadMbps ?: 0f
                 loadedDownload = result.loadedDownloadMs
                 loadedUpload = result.loadedUploadMs
-                serverName = result.server.name
+                serverName = result.serverName
                 live = result.downloadMbps
                 phase = Phase.DONE
                 activeEngine = null
