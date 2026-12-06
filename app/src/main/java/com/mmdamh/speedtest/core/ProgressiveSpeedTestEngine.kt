@@ -133,11 +133,20 @@ class ProgressiveSpeedTestEngine(
     }
 
     private fun stages(): List<Stage> {
-        val tiny = if (config.provider == TestProvider.CLOUDFLARE) 100_000 else 1_000_000
+        val cloudflare = config.provider == TestProvider.CLOUDFLARE
+        val tiny = if (cloudflare) 100_000 else 1_000_000
         val base = when (config.profile) {
             TestProfile.LITE -> listOf(Stage(tiny, 3), Stage(1_000_000, 3), Stage(5_000_000, 2))
-            TestProfile.BALANCED -> listOf(Stage(tiny, 5), Stage(1_000_000, 4), Stage(10_000_000, 3), Stage(25_000_000, 1))
-            TestProfile.MAXIMUM -> listOf(Stage(tiny, 8), Stage(1_000_000, 6), Stage(10_000_000, 5), Stage(25_000_000, 4), Stage(50_000_000, 2))
+            TestProfile.BALANCED -> if (cloudflare) {
+                listOf(Stage(tiny, 5), Stage(1_000_000, 4), Stage(10_000_000, 3), Stage(25_000_000, 1))
+            } else {
+                listOf(Stage(tiny, 5), Stage(1_000_000, 4), Stage(10_000_000, 3), Stage(20_000_000, 1))
+            }
+            TestProfile.MAXIMUM -> if (cloudflare) {
+                listOf(Stage(tiny, 8), Stage(1_000_000, 6), Stage(10_000_000, 5), Stage(25_000_000, 4), Stage(50_000_000, 2))
+            } else {
+                listOf(Stage(tiny, 8), Stage(1_000_000, 6), Stage(10_000_000, 5), Stage(20_000_000, 6))
+            }
         }
         return if (config.dataSaver) listOf(Stage(tiny, 3), Stage(1_000_000, 3), Stage(5_000_000, 1)) else base
     }
