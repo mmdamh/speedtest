@@ -77,6 +77,7 @@ fun SpeedTestScreen() {
     var profileName by remember { mutableStateOf(prefs.getString("profile", "BALANCED") ?: "BALANCED") }
     var unitName by remember { mutableStateOf(prefs.getString("unit", "Mbps") ?: "Mbps") }
     var accentName by remember { mutableStateOf(prefs.getString("accent", "Blue") ?: "Blue") }
+    var themeName by remember { mutableStateOf(prefs.getString("theme", "Midnight") ?: "Midnight") }
     var tokenBrokerUrl by remember { mutableStateOf(prefs.getString("cloudflare_broker", "") ?: "") }
     var brokerAccessKey by remember { mutableStateOf(prefs.getString("cloudflare_broker_key", "") ?: "") }
     var settingsOpen by remember { mutableStateOf(false) }
@@ -97,6 +98,11 @@ fun SpeedTestScreen() {
         "Green" -> Color(0xFF30D158)
         "Cyan" -> Color(0xFF32C5FF)
         else -> Blue
+    }
+    val backgroundStops = when (themeName) {
+        "AMOLED" -> listOf(Color.Black, Color.Black, Color.Black)
+        "Graphite" -> listOf(Color(0xFF252832), Color(0xFF10131A), Color(0xFF08090C))
+        else -> listOf(Color(0xFF17191E), Color(0xFF0B0C0F), Color.Black)
     }
     fun saveString(key: String, value: String) { prefs.edit().putString(key, value).apply() }
     fun saveBoolean(key: String, value: Boolean) { prefs.edit().putBoolean(key, value).apply() }
@@ -200,9 +206,9 @@ fun SpeedTestScreen() {
         }
     }
 
-    Box(Modifier.fillMaxSize().background(Color(0xFF080D17))) {
+    Box(Modifier.fillMaxSize().background(backgroundStops.last())) {
         Canvas(Modifier.fillMaxSize()) {
-            drawRect(Brush.verticalGradient(listOf(Color(0xFF17191E), Color(0xFF0B0C0F), Color.Black)))
+            drawRect(Brush.verticalGradient(backgroundStops))
         }
         Column(
             Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()
@@ -243,8 +249,9 @@ fun SpeedTestScreen() {
                     }
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(when (phase) { Phase.PING -> "PING"; Phase.UPLOAD -> "UPLOAD"; else -> "DOWNLOAD" }, color = gaugeColor, fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.3.sp)
-                        Text(if (phase == Phase.PING) animatedValue.roundToInt().toString() else formatSpeed(animatedValue), color = Ink, fontSize = 53.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-2).sp, lineHeight = 59.sp)
-                        Text(if (phase == Phase.PING) "ms" else "Mbps", color = Muted, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                        val gaugeShown = if (unitName == "MB/s") animatedValue / 8f else animatedValue
+                        Text(if (phase == Phase.PING) animatedValue.roundToInt().toString() else formatSpeed(gaugeShown), color = Ink, fontSize = 53.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-2).sp, lineHeight = 59.sp)
+                        Text(if (phase == Phase.PING) "ms" else unitName, color = Muted, fontSize = 15.sp, fontWeight = FontWeight.Medium)
                         if (running) Text("LIVE NETWORK MEASUREMENT", color = Muted, fontSize = 9.sp, modifier = Modifier.padding(top = 5.dp))
                     }
                 }
@@ -274,7 +281,9 @@ fun SpeedTestScreen() {
                     MetricRow("Ping", "${formatDecimal(ping)} ms")
                     MetricRow("Jitter", "${formatDecimal(jitter)} ms")
                     MetricRow("Loaded download", loadedDownload?.let { "${formatDecimal(it)} ms" } ?: "—")
-                    if (uploadEnabled) MetricRow("Loaded upload", loadedUpload?.let { "${formatDecimal(it)} ms" } ?: "—", last = true)
+                    if (uploadEnabled) MetricRow("Loaded upload", loadedUpload?.let { "${formatDecimal(it)} ms" } ?: "—")
+                    val loadedMax = listOfNotNull(loadedDownload, loadedUpload).maxOrNull()
+                    MetricRow("Bufferbloat", loadedMax?.let { "+${formatDecimal((it - ping).coerceAtLeast(0f))} ms" } ?: "—", last = true)
                 }
                 Text("CONNECTION QUALITY", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp, modifier = Modifier.fillMaxWidth().padding(start = 22.dp, top = 22.dp, bottom = 10.dp))
                 Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).glassSurface(Cell)) {
@@ -366,6 +375,11 @@ fun SpeedTestScreen() {
                     Text("ACCENT COLOR", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
                     listOf("Blue", "Purple", "Green", "Cyan").forEach { color ->
                         SettingChoice(color, accentName == color) { accentName = color; saveString("accent", color) }
+                    }
+                    HorizontalDivider(color = Line)
+                    Text("BACKGROUND", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
+                    listOf("Midnight", "AMOLED", "Graphite").forEach { theme ->
+                        SettingChoice(theme, themeName == theme) { themeName = theme; saveString("theme", theme) }
                     }
                 }
             },
