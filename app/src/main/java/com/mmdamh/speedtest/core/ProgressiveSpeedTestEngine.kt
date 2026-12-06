@@ -237,19 +237,21 @@ class ProgressiveSpeedTestEngine(
         }
         var index = 0
         try {
-            for (stage in plan) repeat(stage.count) {
-                ensureRunning()
-                currentCoroutineContext().ensureActive()
-                if (bytesUsed + stage.bytes > totalBudget) return@repeat
-                onProgress(SpeedTestProgress(phase, pingMs = idlePing, jitterMs = idleJitter,
-                    serverName = server.name, stageBytes = stage.bytes.toLong(), stageIndex = index + 1,
-                    stageCount = total, bytesUsed = bytesUsed))
-                val result = transfer(server, upload, stage.bytes)
-                bytesUsed += result.second
-                samples += result.first
-                index++
-                onProgress(SpeedTestProgress(phase, result.first, idlePing, idleJitter, result.second,
-                    server.name, stage.bytes.toLong(), index, total, bytesUsed))
+            stageLoop@ for (stage in plan) {
+                for (requestIndex in 0 until stage.count) {
+                    ensureRunning()
+                    currentCoroutineContext().ensureActive()
+                    if (bytesUsed + stage.bytes > totalBudget) break@stageLoop
+                    onProgress(SpeedTestProgress(phase, pingMs = idlePing, jitterMs = idleJitter,
+                        serverName = server.name, stageBytes = stage.bytes.toLong(), stageIndex = index + 1,
+                        stageCount = total, bytesUsed = bytesUsed))
+                    val result = transfer(server, upload, stage.bytes)
+                    bytesUsed += result.second
+                    samples += result.first
+                    index++
+                    onProgress(SpeedTestProgress(phase, result.first, idlePing, idleJitter, result.second,
+                        server.name, stage.bytes.toLong(), index, total, bytesUsed))
+                }
             }
         } finally { side.cancel() }
         if (samples.isEmpty()) throw IOException("The $phase test transferred no data.")
