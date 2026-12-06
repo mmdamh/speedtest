@@ -22,7 +22,7 @@ import androidx.compose.ui.platform.LocalContext
 import com.mmdamh.speedtest.core.SpeedTestConfig
 import com.mmdamh.speedtest.core.TestProvider
 import com.mmdamh.speedtest.core.TestProfile
-import com.mmdamh.speedtest.core.SpeedTestResult
+import com.mmdamh.speedtest.core.ProgressiveTestResult
 import com.mmdamh.speedtest.core.ProgressiveSpeedTestEngine
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -83,7 +83,7 @@ fun SpeedTestScreen() {
     var settingsOpen by remember { mutableStateOf(false) }
     var stageLabel by remember { mutableStateOf("") }
     var stageProgress by remember { mutableFloatStateOf(0f) }
-    var lastResult by remember { mutableStateOf<SpeedTestResult?>(null) }
+    var lastResult by remember { mutableStateOf<ProgressiveTestResult?>(null) }
     var activeEngine by remember { mutableStateOf<ProgressiveSpeedTestEngine?>(null) }
     var samples by remember { mutableStateOf(listOf<Float>()) }
     var loadedDownload by remember { mutableStateOf<Float?>(null) }

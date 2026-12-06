@@ -34,7 +34,7 @@ data class SpeedTestConfig(
     val cloudflareBrokerAccessKey: String = ""
 )
 
-data class SpeedTestProgress(
+data class ProgressiveTestProgress(
     val phase: String,
     val speedMbps: Float = 0f,
     val pingMs: Float? = null,
@@ -47,7 +47,7 @@ data class SpeedTestProgress(
     val bytesUsed: Long = 0L
 )
 
-data class SpeedTestResult(
+data class ProgressiveTestResult(
     val serverName: String,
     val provider: TestProvider,
     val pingMs: Float,
@@ -71,7 +71,7 @@ private data class Stage(val bytes: Int, val count: Int)
 
 class ProgressiveSpeedTestEngine(
     private val config: SpeedTestConfig,
-    private val onProgress: (SpeedTestProgress) -> Unit
+    private val onProgress: (ProgressiveTestProgress) -> Unit
 ) {
     @Volatile private var stopped = false
     private val random = SecureRandom()
@@ -88,7 +88,7 @@ class ProgressiveSpeedTestEngine(
 
     fun cancel() { stopped = true }
 
-    suspend fun run(): SpeedTestResult {
+    suspend fun run(): ProgressiveTestResult {
         stopped = false
         bytesUsed = 0L
         val start = System.nanoTime()
@@ -99,11 +99,11 @@ class ProgressiveSpeedTestEngine(
         val meta = if (config.provider == TestProvider.CLOUDFLARE) getMeta() else emptyMap()
 
         val pings = mutableListOf<Float>()
-        onProgress(SpeedTestProgress("PING", serverName = server.name))
+        onProgress(ProgressiveTestProgress("PING", serverName = server.name))
         repeat(20) { i ->
             ensureRunning()
             runCatching { probe(server) }.getOrNull()?.let { pings += it }
-            onProgress(SpeedTestProgress("PING", pingMs = pings.takeIf { it.isNotEmpty() }?.let(::median),
+            onProgress(ProgressiveTestProgress("PING", pingMs = pings.takeIf { it.isNotEmpty() }?.let(::median),
                 jitterMs = jitter(pings), serverName = server.name, stageIndex = i + 1, stageCount = 20, bytesUsed = bytesUsed))
         }
         if (pings.size < 3) throw IOException("Not enough latency samples from the selected server.")
@@ -112,7 +112,7 @@ class ProgressiveSpeedTestEngine(
 
         val down = measure(server, false, ping, jitter)
         val up = if (config.uploadEnabled) measure(server, true, ping, jitter) else null
-        return SpeedTestResult(
+        return ProgressiveTestResult(
             serverName = server.name,
             provider = config.provider,
             pingMs = ping,
@@ -242,14 +242,14 @@ class ProgressiveSpeedTestEngine(
                     ensureRunning()
                     currentCoroutineContext().ensureActive()
                     if (bytesUsed + stage.bytes > totalBudget) break@stageLoop
-                    onProgress(SpeedTestProgress(phase, pingMs = idlePing, jitterMs = idleJitter,
+                    onProgress(ProgressiveTestProgress(phase, pingMs = idlePing, jitterMs = idleJitter,
                         serverName = server.name, stageBytes = stage.bytes.toLong(), stageIndex = index + 1,
                         stageCount = total, bytesUsed = bytesUsed))
                     val result = transfer(server, upload, stage.bytes)
                     bytesUsed += result.second
                     samples += result.first
                     index++
-                    onProgress(SpeedTestProgress(phase, result.first, idlePing, idleJitter, result.second,
+                    onProgress(ProgressiveTestProgress(phase, result.first, idlePing, idleJitter, result.second,
                         server.name, stage.bytes.toLong(), index, total, bytesUsed))
                 }
             }
