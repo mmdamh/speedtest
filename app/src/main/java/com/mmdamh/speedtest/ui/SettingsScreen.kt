@@ -77,7 +77,7 @@ fun SettingsScreen(
         }
 
         Section(R.string.settings_data) {
-            DataBudgetControl(settings.dataBudgetMb) { mb -> onChange { it.copy(dataBudgetMb = mb) } }
+            DataBudgetControl(settings.dataBudgetMb, onChange = { mb -> onChange { it.copy(dataBudgetMb = mb) } })
             Text(stringResource(R.string.budget_hint), style = AppType.caption, color = palette.inkTertiary)
             SwitchRow(R.string.settings_upload, R.string.settings_upload_desc, settings.uploadEnabled) { on ->
                 onChange { it.copy(uploadEnabled = on) }
