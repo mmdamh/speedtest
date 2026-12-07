@@ -12,5 +12,15 @@ for the adapted Glass Speed Test UI. The standalone implementation in this
 repository does not include ZedSecure VPN, tunneling, DNS, or other unrelated
 features.
 
-This repository's initial UI prototype uses simulated measurements. It is not a
-production network measurement engine yet.
+Cloudflare speed test library
+=============================
+
+The Cloudflare engine bundles @cloudflare/speedtest 1.17.0 (app/src/main/assets/cloudflare/speedtest.js),
+Copyright (c) 2023 Cloudflare, distributed under the MIT License. The licence text is kept next to the
+file in app/src/main/assets/cloudflare/LICENSE.txt. The file is unmodified.
+
+LibreSpeed
+==========
+
+The LibreSpeed engine talks to public servers from the LibreSpeed project's server list
+(https://github.com/librespeed/speedtest). No LibreSpeed code is included in this repository.
